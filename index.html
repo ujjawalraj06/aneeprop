@@ -48,7 +48,7 @@
     }
 
     body {
-      background: var(--bg-outer);
+      background: #090d16;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -728,7 +728,9 @@
       justify-content: center;
       gap: 14px;
       color: #fff;
-      transition: opacity 0.4s ease, visibility 0.4s ease;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
     }
     #splash-screen.splash-hide {
       opacity: 0;
@@ -2214,6 +2216,44 @@
     // =========================================================================
     // 7. LOGGED-IN / LOGGED-OUT & ACCOUNT TAB (PASSWORD OR 6-DIGIT OTP LOGIN)
     // =========================================================================
+    function saveOperatorCredentials(e) {
+      e.preventDefault();
+      if (state.currentRole !== 'operator') {
+        showToast('Only the Operator can update Operator credentials.', 'rose');
+        return;
+      }
+      const fd = new FormData(e.target);
+      const name = (fd.get('operatorName') || '').trim();
+      const phone = normalizePhoneInput(fd.get('operatorPhone') || '');
+      const email = (fd.get('operatorEmail') || '').trim().toLowerCase();
+      const password = (fd.get('operatorPassword') || '').trim();
+
+      if (!name || !email) {
+        showToast('Enter both Operator Name and Email.', 'rose');
+        return;
+      }
+      if (!isValidCountryPhone(phone)) {
+        showToast('Enter valid mobile number with country code (e.g. +91 9810011223).', 'rose');
+        return;
+      }
+
+      state.operatorName = name;
+      state.operatorPhone = phone;
+      state.operatorEmail = email;
+      state.loginPhoneInput = phone;
+      state.loginEmailInput = email;
+      if (password) state.operatorPassword = password;
+
+      recordActivity({
+        category: 'team',
+        title: 'Updated Operator Account Credentials',
+        detail: `${name} updated Operator contact (${phone}, ${email}).`
+      });
+      persistState();
+      renderApp();
+      showToast('Operator credentials saved!', 'emerald');
+    }
+
     function logoutWorkspace() {
       state.isLoggedIn = false;
       state.selectedSocietyId = null;
@@ -2403,6 +2443,36 @@
                 </div>
               </div>
             </div>
+
+            ${isOp ? `
+              <div class="card">
+                <h3 class="h3-title" style="margin-bottom:6px;">Operator Account Credentials</h3>
+                <p class="sub-text" style="margin-bottom:10px;">Set your own mobile number, email, and password for Operator sign-in.</p>
+                <form onsubmit="saveOperatorCredentials(event)" novalidate>
+                  <div class="grid-2 form-group">
+                    <div>
+                      <label class="form-label">Operator Name</label>
+                      <input name="operatorName" class="form-input" value="${state.operatorName || 'Ujjawal'}" />
+                    </div>
+                    <div>
+                      <label class="form-label">Mobile Number</label>
+                      <input name="operatorPhone" type="tel" class="form-input" value="${state.operatorPhone || '+91 9810011223'}" />
+                    </div>
+                  </div>
+                  <div class="grid-2 form-group">
+                    <div>
+                      <label class="form-label">Operator Email</label>
+                      <input name="operatorEmail" type="email" class="form-input" value="${state.operatorEmail || 'ujjawal@aneeprop.in'}" />
+                    </div>
+                    <div>
+                      <label class="form-label">Password</label>
+                      <input name="operatorPassword" type="text" class="form-input" value="${state.operatorPassword || 'admin123'}" />
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-block">Save Operator Credentials</button>
+                </form>
+              </div>
+            ` : ''}
 
             <div class="card">
               <h3 class="h3-title" style="margin-bottom:6px;">Session & Privacy Controls</h3>
@@ -3150,9 +3220,7 @@
           <div class="card">
             <div class="flex-between" style="margin-bottom:8px;">
               <span class="micro-label">Select Society & Import Owners</span>
-              <button type="button" onclick="runDemoOwnerPdfExtract()" class="btn btn-indigo-soft" style="padding:4px 8px; font-size:10px;">
-                ⚡ Demo PDF Extract
-              </button>
+
             </div>
             <div class="form-group">
               <label class="form-label">Active Society</label>
@@ -5790,9 +5858,9 @@
 
           <div class="card" style="padding:10px 12px;">
             <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:8px;">
-              <div class="grid-2" style="min-width:0;">
-                <input type="date" value="${state.visitDateFilter || ''}" onchange="state.visitDateFilter=this.value; renderApp();" class="form-input" style="min-width:0; width:100%; padding:7px 8px; font-size:11px;" />
-                <select onchange="state.visitBhkFilter=this.value; renderApp();" class="form-select" style="min-width:0; width:100%; padding:7px 8px; font-size:11px;">
+              <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; width:100%;">
+                <input type="date" value="${state.visitDateFilter || ''}" onchange="state.visitDateFilter=this.value; renderApp();" class="form-input" style="min-width:0; max-width:100%; width:100%; padding:7px 6px; font-size:11px;" />
+                <select onchange="state.visitBhkFilter=this.value; renderApp();" class="form-select" style="min-width:0; max-width:100%; width:100%; padding:7px 6px; font-size:11px;">
                   <option value="All">All BHK</option>
                   ${['1BHK','2BHK','3BHK','4BHK'].map(b => `<option value="${b}" ${state.visitBhkFilter === b ? 'selected' : ''}>${b}</option>`).join('')}
                 </select>

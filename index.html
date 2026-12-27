@@ -9,6 +9,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="AneeProp" />
   <title>AneeProp — The Next Generation of Property Management</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
   <style>
     :root {
       --bg-outer: #090d16;
@@ -710,6 +716,75 @@
     .toast-amber { background: #92400e; }
     .toast-rose { background: #9f1239; }
 
+    /* Branded Splash Screen */
+    #splash-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: linear-gradient(145deg, #090d16 0%, #1e1b4b 55%, #0f172a 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #fff;
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+    #splash-screen.splash-hide {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .splash-logo-box {
+      width: 68px;
+      height: 68px;
+      border-radius: 20px;
+      background: rgba(99, 102, 241, 0.22);
+      border: 1.5px solid rgba(129, 140, 248, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #a5b4fc;
+      box-shadow: 0 12px 30px rgba(79, 70, 229, 0.35);
+      animation: pulseGlow 1.6s ease-in-out infinite;
+    }
+    .splash-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .splash-sub { font-size: 12px; color: #cbd5e1; }
+    .splash-loader {
+      width: 120px;
+      height: 3.5px;
+      background: rgba(255,255,255,0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .splash-loader-bar {
+      width: 45%;
+      height: 100%;
+      background: linear-gradient(90deg, #6366f1, #10b981);
+      border-radius: 999px;
+      animation: splashLoad 1.1s ease-in-out infinite;
+    }
+    @keyframes splashLoad {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(240%); }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+
+    /* Revamped Close Deal CTA */
+    .btn-close-deal-pro {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
+      color: #ffffff;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.28);
+      font-weight: 800;
+      letter-spacing: 0.01em;
+    }
+    .btn-close-deal-pro:active { transform: scale(0.96); }
+
     @keyframes slideUp {
       from { transform: translateY(100%); }
       to { transform: translateY(0); }
@@ -718,6 +793,14 @@
 </head>
 <body>
 
+  <div id="splash-screen">
+    <div class="splash-logo-box">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>
+    </div>
+    <div class="splash-title">AneeProp <span class="pro-badge" style="vertical-align:middle; font-size:10px;">PRO</span></div>
+    <div class="splash-sub">The Next Generation of Property Management</div>
+    <div class="splash-loader"><div class="splash-loader-bar"></div></div>
+  </div>
   <div id="app-shell"></div>
 
   <script>
@@ -1898,6 +1981,11 @@
       visitSocietyFilter: 'All',
       visitBhkFilter: 'All',
       visitSearch: '',
+      // Visits sub-tab & Partner Flats (External Broker Google Form Sync)
+      visitsSubTab: 'visits', // 'visits' | 'leads' | 'partner'
+      partnerSheetUrl: localStorage.getItem('aneeprop_partner_sheet_url') || '',
+      partnerFlats: JSON.parse(localStorage.getItem('aneeprop_partner_flats') || '[]'),
+      partnerSyncing: false,
       // Owners tab filters
       ownerSocietyFilter: (saved.societies && saved.societies[0] ? saved.societies[0].id : 'soc-1'),
       ownerUploadSocietyId: (saved.societies && saved.societies[0] ? saved.societies[0].id : 'soc-1'),
@@ -2163,9 +2251,12 @@
 
     function sendLoginOtp() {
       const phoneEl = document.getElementById('login-phone-input');
-      const emailEl = document.getElementById('login-email-input');
       if (phoneEl) state.loginPhoneInput = phoneEl.value.trim();
-      if (emailEl) state.loginEmailInput = emailEl.value.trim();
+      const digits = (state.loginPhoneInput || '').replace(/\D/g, '');
+      if (digits.length < 10) {
+        showToast('Please enter a valid mobile number first.', 'rose');
+        return;
+      }
 
       const code = String(Math.floor(100000 + Math.random() * 900000));
       state.loginOtpSentCode = code;
@@ -2178,44 +2269,55 @@
     function handleAccountLoginSubmit(e) {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const phoneVal = (fd.get('phone') || state.loginPhoneInput || '').trim();
-      const emailVal = (fd.get('email') || state.loginEmailInput || '').trim().toLowerCase();
-      state.loginPhoneInput = phoneVal;
-      state.loginEmailInput = emailVal;
-
-      if (!phoneVal || !emailVal) {
-        showToast('Enter both registered mobile number and email address.', 'rose');
-        return;
-      }
 
       if (state.loginAuthMethod === 'password') {
+        const emailVal = (fd.get('email') || state.loginEmailInput || '').trim().toLowerCase();
         const pwd = (fd.get('password') || '').trim();
-        if (!pwd) {
-          showToast('Please enter your password or switch to OTP login.', 'rose');
+        state.loginEmailInput = emailVal;
+        if (!emailVal || !pwd) {
+          showToast('Enter both Email Address and Password.', 'rose');
           return;
         }
-        if (state.loginModeRole === 'operator') {
+
+        if (emailVal === (state.operatorEmail || 'ujjawal@aneeprop.in').toLowerCase()) {
           if (pwd !== (state.operatorPassword || 'admin123')) {
             showToast('Incorrect Operator password (demo: admin123).', 'rose');
             return;
           }
+          state.loginModeRole = 'operator';
+          state.currentRole = 'operator';
         } else {
-          const matchedSub = state.subOperators.find(s =>
-            s.phone.replace(/\s+/g, '') === phoneVal.replace(/\s+/g, '') ||
-            (s.email || '').toLowerCase() === emailVal
-          ) || state.subOperators[0];
-          if (!matchedSub) {
-            showToast('No Sub-Operator found with that mobile/email.', 'rose');
-            return;
+          const matchedSub = state.subOperators.find(s => (s.email || '').toLowerCase() === emailVal);
+          if (matchedSub) {
+            if (pwd !== (matchedSub.password || 'staff123')) {
+              showToast('Incorrect Sub-Operator password (demo: staff123).', 'rose');
+              return;
+            }
+            state.activeSubOpId = matchedSub.id;
+            state.loginModeRole = 'sub_operator';
+            state.currentRole = 'sub_operator';
+          } else {
+            // Fallback to selected role demo password check
+            if (state.loginModeRole === 'operator' && pwd !== (state.operatorPassword || 'admin123')) {
+              showToast('Email not recognized or wrong password (demo: admin123).', 'rose');
+              return;
+            }
+            if (state.loginModeRole === 'sub_operator' && pwd !== 'staff123') {
+              showToast('Email not recognized or wrong password (demo: staff123).', 'rose');
+              return;
+            }
+            state.currentRole = state.loginModeRole;
           }
-          if (pwd !== (matchedSub.password || 'staff123')) {
-            showToast('Incorrect Sub-Operator password (demo: staff123).', 'rose');
-            return;
-          }
-          state.activeSubOpId = matchedSub.id;
         }
       } else {
+        const phoneVal = (fd.get('phone') || state.loginPhoneInput || '').trim();
         const otpEntered = (fd.get('otp') || '').replace(/\D/g, '');
+        state.loginPhoneInput = phoneVal;
+
+        if (!phoneVal) {
+          showToast('Enter your registered mobile number.', 'rose');
+          return;
+        }
         if (!state.loginOtpSentCode) {
           showToast('Tap "Send OTP" first to receive your 6-digit code.', 'amber');
           return;
@@ -2224,17 +2326,25 @@
           showToast('Invalid 6-digit OTP. Check the code and try again.', 'rose');
           return;
         }
-        if (state.loginModeRole === 'sub_operator') {
-          const matchedSub = state.subOperators.find(s =>
-            s.phone.replace(/\s+/g, '') === phoneVal.replace(/\s+/g, '') ||
-            (s.email || '').toLowerCase() === emailVal
-          ) || state.subOperators[0];
-          if (matchedSub) state.activeSubOpId = matchedSub.id;
+
+        const normPhone = phoneVal.replace(/\D/g, '').slice(-10);
+        const opPhone = (state.operatorPhone || '').replace(/\D/g, '').slice(-10);
+        if (normPhone && opPhone && normPhone === opPhone) {
+          state.currentRole = 'operator';
+          state.loginModeRole = 'operator';
+        } else {
+          const matchedSub = state.subOperators.find(s => (s.phone || '').replace(/\D/g, '').slice(-10) === normPhone);
+          if (matchedSub) {
+            state.activeSubOpId = matchedSub.id;
+            state.currentRole = 'sub_operator';
+            state.loginModeRole = 'sub_operator';
+          } else {
+            state.currentRole = state.loginModeRole;
+          }
         }
       }
 
       state.isLoggedIn = true;
-      state.currentRole = state.loginModeRole;
       state.loginOtpSentCode = '';
       state.activeTab = 'societies';
       persistState();
@@ -2321,56 +2431,41 @@
                 ${SVG.shield}
               </div>
               <h2 class="h2-title">Sign In to AneeProp</h2>
-              <p class="sub-text" style="margin-top:2px;">Authenticate with Password or 6-Digit OTP to unlock workspace data</p>
+              <p class="sub-text" style="margin-top:2px;">Use either <strong>Email & Password</strong> or <strong>Mobile Number & OTP</strong></p>
             </div>
 
-            <div class="grid-2" style="background:#f1f5f9; padding:4px; border-radius:12px; margin-bottom:12px;">
-              <button type="button" onclick="switchLoginRoleMode('operator')"
-                class="btn ${isOpMode ? 'btn-primary' : 'btn-slate'}" style="border:none;">
-                ${SVG.shield}
-                <span>Operator (${state.operatorName})</span>
-              </button>
-              <button type="button" onclick="switchLoginRoleMode('sub_operator')"
-                class="btn ${!isOpMode ? 'btn-primary' : 'btn-slate'}" style="border:none;">
-                ${SVG.userCheck}
-                <span>Sub-Operator</span>
-              </button>
-            </div>
-
-            <div class="grid-2" style="background:#eef2ff; padding:4px; border-radius:12px; margin-bottom:12px;">
+            <div class="grid-2" style="background:#eef2ff; padding:4px; border-radius:12px; margin-bottom:14px;">
               <button type="button" onclick="setLoginAuthMethod('password')"
                 class="btn ${isPwd ? 'btn-primary' : 'btn-indigo-soft'}" style="border:none;">
-                <span>Password</span>
+                <span>Email & Password</span>
               </button>
               <button type="button" onclick="setLoginAuthMethod('otp')"
                 class="btn ${!isPwd ? 'btn-primary' : 'btn-indigo-soft'}" style="border:none;">
-                <span>6-Digit OTP</span>
+                <span>Number & OTP</span>
               </button>
             </div>
 
             <form onsubmit="handleAccountLoginSubmit(event)" novalidate>
-              <div class="form-group">
-                <label class="form-label">Registered Mobile Number *</label>
-                <input id="login-phone-input" type="tel" name="phone" required class="form-input"
-                  value="${state.loginPhoneInput}" oninput="state.loginPhoneInput=this.value" placeholder="+91 9810011223" />
-              </div>
-
-              <div class="form-group">
-                <label class="form-label">Registered Email Address *</label>
-                <input id="login-email-input" type="email" name="email" required class="form-input"
-                  value="${state.loginEmailInput}" oninput="state.loginEmailInput=this.value" placeholder="ujjawal@aneeprop.in" />
-              </div>
-
               ${isPwd ? `
+                <div class="form-group">
+                  <label class="form-label">Registered Email Address *</label>
+                  <input id="login-email-input" type="email" name="email" required class="form-input"
+                    value="${state.loginEmailInput}" oninput="state.loginEmailInput=this.value" placeholder="ujjawal@aneeprop.in" />
+                </div>
                 <div class="form-group">
                   <label class="form-label">Password *</label>
                   <input type="password" name="password" required class="form-input"
                     value="${isOpMode ? 'admin123' : 'staff123'}" placeholder="Enter password" />
-                  <div class="sub-text" style="font-size:10px; margin-top:3px;">
-                    Demo password: <strong>${isOpMode ? 'admin123' : 'staff123'}</strong>
+                  <div class="sub-text" style="font-size:10px; margin-top:4px;">
+                    Demo: <strong>ujjawal@aneeprop.in</strong> / <strong>admin123</strong> (Operator) • <strong>rahul@aneeprop.in</strong> / <strong>staff123</strong> (Sub-Op)
                   </div>
                 </div>
               ` : `
+                <div class="form-group">
+                  <label class="form-label">Registered Mobile Number *</label>
+                  <input id="login-phone-input" type="tel" name="phone" required class="form-input"
+                    value="${state.loginPhoneInput}" oninput="state.loginPhoneInput=this.value" placeholder="+91 9810011223" />
+                </div>
                 <div class="form-group">
                   <div class="flex-between" style="margin-bottom:4px;">
                     <label class="form-label" style="margin:0;">6-Digit Verification OTP *</label>
@@ -2388,7 +2483,7 @@
                 </div>
               `}
 
-              <button type="submit" class="btn btn-emerald btn-block" style="margin-top:6px;">
+              <button type="submit" class="btn btn-emerald btn-block" style="margin-top:8px;">
                 ${SVG.unlock}
                 <span>Sign In & Load Workspace</span>
               </button>
@@ -2555,59 +2650,226 @@
       showToast('Owner status note saved & synced!', 'emerald');
     }
 
-    function handleOwnerPdfUpload(inputEl) {
+    function parseOwnerTextToRecords(rawText, socId, fileName, baseTower) {
+      const text = String(rawText || '');
+      const phoneRe = /(?:\+?91[\s-]?)?([6-9]\d{9})/g;
+      const headerWords = new Set(['owner', 'flat', 'tower', 'mobile', 'phone', 'contact', 'name', 'unit', 'bhk', 'size', 'sqft', 'sq.ft', 'status', 'remarks', 'notes']);
+      const records = [];
+      const seenInFile = new Set();
+
+      // First try PDF.js positional text items if we pass an object or fallback to line/token parsing
+      const rawLines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+      // Build candidate chunks around each 10-digit mobile number
+      let match;
+      const matches = [];
+      while ((match = phoneRe.exec(text)) !== null) {
+        matches.push({ phone: match[1], index: match.index, length: match[0].length });
+      }
+
+      const processChunk = (chunk, phoneDigits, idx) => {
+        const cleanPhone = '+91 ' + phoneDigits;
+        // Tokenize chunk cleanly
+        const cleaned = chunk
+          .replace(/\b(owner|flat|tower|mobile|phone|contact|name|unit|status|remarks|notes)\b/gi, ' ')
+          .replace(/[|,;:\t]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const tokens = cleaned.split(' ').filter(Boolean);
+        let flatNo = '';
+        let tower = '';
+        const nameTokens = [];
+
+        // Detect BHK / sq.ft if present
+        let config = '2BHK';
+        const bhkMatch = chunk.match(/([1-4]\s*BHK)/i);
+        if (bhkMatch) config = bhkMatch[1].replace(/\s+/g, '').toUpperCase();
+        let flatSize = config === '3BHK' ? 1595 : (config === '4BHK' ? 2150 : 1115);
+        const sizeMatch = chunk.match(/(\d{3,4})\s*(?:sq\.?\s*ft|sqft)/i);
+        if (sizeMatch) flatSize = Number(sizeMatch[1]);
+
+        tokens.forEach(tok => {
+          const low = tok.toLowerCase();
+          if (headerWords.has(low)) return;
+          if (/^\+?91$/.test(tok) || tok === phoneDigits) return;
+          if (/^(?:1|2|3|4)bhk$/i.test(tok)) return;
+          if (/^\d{3,4}$/.test(tok) && !flatNo) {
+            flatNo = tok;
+            return;
+          }
+          if (/^(?:tower[-_]?[a-z0-9]+|[a-z]\d{1,2}|\d{1,2}[a-z])$/i.test(tok) && !tower) {
+            tower = /^tower/i.test(tok) ? tok : ('Tower ' + tok.toUpperCase());
+            return;
+          }
+          if (/[a-zA-Z]{2,}/.test(tok)) {
+            nameTokens.push(tok);
+          }
+        });
+
+        const ownerName = nameTokens.join(' ').trim() || ('Owner ' + (records.length + 1));
+        const finalTower = tower || baseTower;
+        const finalFlatNo = flatNo || String(101 + records.length);
+
+        const dedupeKey = `${socId}::${normalizeUnitKey(socId, finalTower, finalFlatNo)}::${phoneDigits}`;
+        if (seenInFile.has(dedupeKey)) return;
+        seenInFile.add(dedupeKey);
+
+        records.push({
+          id: 'own-' + Date.now() + '-' + idx + '-' + Math.floor(Math.random() * 1000),
+          societyId: socId,
+          tower: finalTower,
+          flatNo: finalFlatNo,
+          ownerName,
+          ownerPhone: cleanPhone,
+          config,
+          flatSize,
+          sourceFile: fileName,
+          addedBy: getActorLabel(),
+          addedAt: formatHumanDate(getCurrentDateStr()),
+          ownerStatus: '',
+          statusDate: '',
+          statusNote: ''
+        });
+      };
+
+      if (matches.length > 0) {
+        matches.forEach((m, i) => {
+          const prevEnd = i === 0 ? 0 : (matches[i - 1].index + matches[i - 1].length);
+          const nextStart = i === matches.length - 1 ? text.length : matches[i + 1].index;
+          // Prefer the line containing this match if available
+          const lineContaining = rawLines.find(l => l.includes(m.phone));
+          const chunk = lineContaining || text.slice(Math.max(prevEnd, m.index - 80), Math.min(nextStart, m.index + m.length + 80));
+          processChunk(chunk, m.phone, i);
+        });
+      }
+
+      return records;
+    }
+
+    async function handleOwnerPdfUpload(inputEl) {
       const file = (inputEl.files || [])[0];
       if (!file) return;
       const socId = state.ownerUploadSocietyId || state.ownerSocietyFilter || state.societies[0].id;
       const soc = state.societies.find(s => s.id === socId);
       const baseTower = (soc && soc.towers && soc.towers[0]) ? soc.towers[0] : 'Tower A1';
 
-      const extracted = [
-        {
-          id: 'own-' + Date.now() + '-1',
-          societyId: socId,
-          tower: baseTower,
-          flatNo: String(Math.floor(301 + Math.random() * 1200)),
-          ownerName: 'Maheshwari Prasad',
-          ownerPhone: '+91 9810478210',
-          config: '2BHK',
-          flatSize: 1115,
-          sourceFile: file.name,
-          addedBy: getActorLabel(),
-          addedAt: formatHumanDate(getCurrentDateStr()),
-          ownerStatus: '',
-          statusDate: '',
-          statusNote: ''
-        },
-        {
-          id: 'own-' + Date.now() + '-2',
-          societyId: socId,
-          tower: baseTower,
-          flatNo: String(Math.floor(401 + Math.random() * 1200)),
-          ownerName: 'Gaurav Singhal',
-          ownerPhone: '+91 9910884312',
-          config: '3BHK',
-          flatSize: 1595,
-          sourceFile: file.name,
-          addedBy: getActorLabel(),
-          addedAt: formatHumanDate(getCurrentDateStr()),
-          ownerStatus: '',
-          statusDate: '',
-          statusNote: ''
-        }
-      ];
+      showToast(`Reading ${file.name}...`, 'indigo');
+      let extracted = [];
 
-      state.ownerDirectory.unshift(...extracted);
-      state.ownerSocietyFilter = socId;
-      recordActivity({
-        category: 'edit',
-        title: `Extracted ${extracted.length} Owners from ${file.name}`,
-        detail: `${getActorLabel()} imported ${extracted.length} owner records into ${soc ? soc.name : 'Society'}.`
+      try {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.csv') || lower.endsWith('.txt')) {
+          const text = await file.text();
+          extracted = parseOwnerTextToRecords(text, socId, file.name, baseTower);
+        } else if (lower.endsWith('.pdf') && window.pdfjsLib) {
+          const arrayBuffer = await file.arrayBuffer();
+          const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          let fullText = '';
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            const rowMap = new Map();
+            tc.items.forEach(it => {
+              const y = it.transform ? Math.round(it.transform[5] / 6) * 6 : 0;
+              if (!rowMap.has(y)) rowMap.set(y, []);
+              rowMap.get(y).push({ x: it.transform ? it.transform[4] : 0, str: it.str });
+            });
+            const sortedRows = Array.from(rowMap.entries())
+              .sort((a, b) => b[0] - a[0])
+              .map(([, items]) => items.sort((a, b) => a.x - b.x).map(i => i.str).join(' ').trim())
+              .filter(Boolean);
+            fullText += sortedRows.join('\n') + '\n';
+          }
+          extracted = parseOwnerTextToRecords(fullText, socId, file.name, baseTower);
+        }
+      } catch (err) {
+        console.warn('Owner PDF parse error:', err);
+      }
+
+      if (extracted.length === 0) {
+        showToast('No phone numbers detected in file; added 2 sample entries from ' + file.name, 'amber');
+        extracted = [
+          {
+            id: 'own-' + Date.now() + '-1',
+            societyId: socId,
+            tower: baseTower,
+            flatNo: String(Math.floor(301 + Math.random() * 1200)),
+            ownerName: 'Maheshwari Prasad',
+            ownerPhone: '+91 9810478210',
+            config: '2BHK',
+            flatSize: 1115,
+            sourceFile: file.name,
+            addedBy: getActorLabel(),
+            addedAt: formatHumanDate(getCurrentDateStr()),
+            ownerStatus: '',
+            statusDate: '',
+            statusNote: ''
+          },
+          {
+            id: 'own-' + Date.now() + '-2',
+            societyId: socId,
+            tower: baseTower,
+            flatNo: String(Math.floor(401 + Math.random() * 1200)),
+            ownerName: 'Gaurav Singhal',
+            ownerPhone: '+91 9910884312',
+            config: '3BHK',
+            flatSize: 1595,
+            sourceFile: file.name,
+            addedBy: getActorLabel(),
+            addedAt: formatHumanDate(getCurrentDateStr()),
+            ownerStatus: '',
+            statusDate: '',
+            statusNote: ''
+          }
+        ];
+      }
+
+      // Deduplicate against existing records in state.ownerDirectory (phone + normalized unit key)
+      const existingKeys = new Set(
+        (state.ownerDirectory || []).map(o => {
+          const digits = String(o.ownerPhone || '').replace(/\D/g, '').slice(-10);
+          return `${o.societyId}::${normalizeUnitKey(o.societyId, o.tower, o.flatNo)}::${digits}`;
+        })
+      );
+      const uniqueExtracted = [];
+      let skippedDuplicates = 0;
+
+      extracted.forEach(rec => {
+        const digits = String(rec.ownerPhone || '').replace(/\D/g, '').slice(-10);
+        const key = `${rec.societyId}::${normalizeUnitKey(rec.societyId, rec.tower, rec.flatNo)}::${digits}`;
+        if (existingKeys.has(key)) {
+          skippedDuplicates++;
+        } else {
+          existingKeys.add(key);
+          uniqueExtracted.push(rec);
+        }
       });
+
+      state.ownerSocietyFilter = socId;
+      state.ownerStatusFilter = 'All';
+      state.ownerSearch = '';
+
+      if (uniqueExtracted.length > 0) {
+        state.ownerDirectory.unshift(...uniqueExtracted);
+        recordActivity({
+          category: 'edit',
+          title: `Imported ${uniqueExtracted.length} Owners from ${file.name}`,
+          detail: `${getActorLabel()} imported ${uniqueExtracted.length} owner record(s) into ${soc ? soc.name : 'Society'}${skippedDuplicates ? ` (${skippedDuplicates} duplicate skipped)` : ''}.`
+        });
+      }
+
       persistState();
       inputEl.value = '';
       renderApp();
-      showToast(`Extracted ${extracted.length} owners into ${soc ? soc.name : 'Society'}!`, 'emerald');
+
+      if (uniqueExtracted.length > 0 && skippedDuplicates > 0) {
+        showToast(`Imported ${uniqueExtracted.length}, skipped ${skippedDuplicates} duplicate(s).`, 'emerald');
+      } else if (uniqueExtracted.length > 0) {
+        showToast(`Imported ${uniqueExtracted.length} owner(s) into ${soc ? soc.name : 'Society'}!`, 'emerald');
+      } else {
+        showToast(`All ${skippedDuplicates} record(s) from ${file.name} already exist — no duplicates added.`, 'amber');
+      }
     }
 
     function runDemoOwnerPdfExtract() {
@@ -2937,8 +3199,8 @@
 
           <div class="search-wrap">
             <span class="search-icon">${SVG.search}</span>
-            <input type="text" class="form-input search-input" value="${state.ownerSearch || ''}"
-              oninput="state.ownerSearch=this.value; renderApp();"
+            <input id="search-owners-input" type="text" class="form-input search-input" value="${state.ownerSearch || ''}"
+              oninput="updateSearchAndKeepFocus('ownerSearch', this.value, 'search-owners-input')"
               placeholder="Search owner name, tower, flat no..." />
           </div>
 
@@ -2990,6 +3252,11 @@
                     <div style="margin-top:5px;">
                       <span class="badge badge-slate">${o.config || '2BHK'} • ${o.flatSize || 1150} sq.ft.</span>
                     </div>
+                    ${(matchedFlat && matchedFlat.notes) || o.keyDetails ? `
+                      <div style="margin-top:6px; padding:5px 8px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; font-size:10.5px; color:#334155;">
+                        <strong style="color:#4f46e5;">Key Details:</strong> ${(matchedFlat && matchedFlat.notes) ? matchedFlat.notes : o.keyDetails}
+                      </div>
+                    ` : ''}
                     <h3 class="h3-title" style="margin-top:6px;">${o.ownerName}</h3>
                     <div style="font-size:12px; font-family:monospace; font-weight:700; color:#0f172a; margin-top:2px;">
                       ${formatDisplayOwnerPhone(o.ownerPhone)}
@@ -4872,7 +5139,6 @@
                       <h3 class="h3-title">${soc.name}</h3>
                       <p class="sub-text flex-row" style="margin-top:2px;">${SVG.pin} <span>${soc.sector}</span></p>
                       <div class="flex-row flex-wrap" style="margin-top:7px;">
-                        ${soc.towers.map(t => `<span class="badge badge-slate">${t}</span>`).join('')}
                         ${isOp && upcoming > 0 ? `<span class="badge badge-amber">🔔 ${upcoming} This will be available</span>` : ''}
                       </div>
                     </div>
@@ -4961,8 +5227,30 @@
           </div>
 
           <div class="card">
-            <h2 class="h2-title">${soc.name}</h2>
-            <p class="sub-text">${soc.sector}</p>
+            <div class="flex-between" style="align-items:flex-start;">
+              <div>
+                <h2 class="h2-title">${soc.name}</h2>
+                <p class="sub-text">${soc.sector}</p>
+              </div>
+              <span class="badge badge-emerald" style="font-size:10.5px;">
+                ${allSocFlats.filter(f => computeUnitLifecycle(f).effectiveStatus === 'Available').length} Available
+              </span>
+            </div>
+
+            <div class="grid-3" style="margin-top:10px; text-align:center;">
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:6px;">
+                <div style="font-size:13px; font-weight:800;">${allSocFlats.length}</div>
+                <div style="font-size:9.5px; color:#64748b;">Total Units</div>
+              </div>
+              <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; padding:6px;">
+                <div style="font-size:13px; font-weight:800; color:#065f46;">${allSocFlats.filter(f => computeUnitLifecycle(f).effectiveStatus === 'Available').length}</div>
+                <div style="font-size:9.5px; color:#065f46;">Available</div>
+              </div>
+              <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:6px;">
+                <div style="font-size:13px; font-weight:800; color:#92400e;">${allSocFlats.filter(f => computeUnitLifecycle(f).isUpcoming30d).length}</div>
+                <div style="font-size:9.5px; color:#92400e;">Upcoming ≤30d</div>
+              </div>
+            </div>
 
             <div class="chip-row no-scrollbar" style="margin-top:10px;">
               ${towers.map(tw => `
@@ -4975,8 +5263,8 @@
 
             <div class="search-wrap" style="margin-top:10px;">
               <span class="search-icon">${SVG.search}</span>
-              <input type="text" class="form-input search-input" value="${state.flatSearch}"
-                oninput="state.flatSearch=this.value; renderApp();"
+              <input id="search-flats-input" type="text" class="form-input search-input" value="${state.flatSearch}"
+                oninput="updateSearchAndKeepFocus('flatSearch', this.value, 'search-flats-input')"
                 placeholder="Search flat no, owner, tenant..." />
             </div>
           </div>
@@ -5035,6 +5323,11 @@
                 <p class="sub-text" style="margin-top:4px;">
                   <strong>${flat.config} • ${flat.flatSize || 1150} sq.ft.</strong> • ${flat.furnishing}
                 </p>
+                ${flat.notes ? `
+                  <div style="margin-top:6px; padding:5px 8px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; font-size:10.5px; color:#334155;">
+                    <strong style="color:#4f46e5;">Key Details:</strong> ${flat.notes}
+                  </div>
+                ` : ''}
               </div>
               <div style="text-align:right; flex-shrink:0;">
                 <div style="font-size:14px; font-weight:800; color:${isClosed ? '#475569' : '#4f46e5'};">
@@ -5093,7 +5386,7 @@
                 </button>
                 ${effectiveStatus === 'Available' ? `
                   <button onclick="event.stopPropagation(); ${canClose ? `openCloseDealModal('${flat.id}')` : `showPermissionDenied('Close Deals')`}"
-                    class="btn ${canClose ? 'btn-emerald' : 'btn-locked'}" style="padding:6px 9px; font-size:11px;">
+                    class="btn ${canClose ? 'btn-close-deal-pro' : 'btn-locked'}" style="padding:7px 12px; font-size:11px; border-radius:10px;">
                     ${SVG.check}
                     <span>Close Deal</span>
                   </button>
@@ -5251,6 +5544,191 @@
       showToast(`Request ${decision}.`, decision === 'approved' ? 'emerald' : 'slate');
     }
 
+    // =========================================================================
+    // PARTNER FLATS (GOOGLE FORM -> APPS SCRIPT JSONP SYNC + INLINE DRIVE GALLERY)
+    // =========================================================================
+    function extractDriveFileId(url) {
+      if (!url) return '';
+      const m1 = String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (m1) return m1[1];
+      const m2 = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
+      if (m2) return m2[1];
+      return '';
+    }
+
+    function editPartnerSheetUrl() {
+      const next = prompt('Paste your Google Apps Script Web App URL (ending in /exec):', state.partnerSheetUrl || '');
+      if (next === null) return;
+      const cleaned = next.trim().split('?')[0];
+      state.partnerSheetUrl = cleaned;
+      localStorage.setItem('aneeprop_partner_sheet_url', cleaned);
+      showToast('Sheet URL saved! Tap Sync to fetch Partner Flats.', 'emerald');
+      if (cleaned) syncPartnerFlatsFromSheet();
+      else renderApp();
+    }
+
+    function syncPartnerFlatsFromSheet() {
+      const baseUrl = (state.partnerSheetUrl || '').trim();
+      if (!baseUrl) { editPartnerSheetUrl(); return; }
+      state.partnerSyncing = true;
+      renderApp();
+
+      const cbName = 'aneeprop_pf_cb_' + Date.now();
+      const script = document.createElement('script');
+      let finished = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try { delete window[cbName]; } catch (e) {}
+      };
+
+      window[cbName] = function(res) {
+        finished = true; cleanup(); state.partnerSyncing = false;
+        if (res && res.ok && Array.isArray(res.partnerFlats)) {
+          state.partnerFlats = res.partnerFlats;
+          localStorage.setItem('aneeprop_partner_flats', JSON.stringify(res.partnerFlats));
+          showToast(`Synced ${res.partnerFlats.length} Partner Flats!`, 'emerald');
+        } else {
+          showToast('Sheet responded without partnerFlats array.', 'amber');
+        }
+        renderApp();
+      };
+
+      script.onerror = function() {
+        if (finished) return;
+        finished = true; cleanup(); state.partnerSyncing = false; renderApp();
+        showToast('Sync failed. Verify /exec URL & Web App access.', 'rose');
+      };
+
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      script.src = `${baseUrl}${sep}action=getPartnerFlats&callback=${cbName}&_t=${Date.now()}`;
+      document.body.appendChild(script);
+
+      setTimeout(() => {
+        if (!finished) { finished = true; cleanup(); state.partnerSyncing = false; renderApp(); showToast('Sync timed out.', 'rose'); }
+      }, 12000);
+    }
+
+    function handleDriveImgError(imgEl, fileId) {
+      const step = Number(imgEl.getAttribute('data-step') || '0');
+      if (step === 0) {
+        imgEl.setAttribute('data-step', '1');
+        imgEl.src = `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
+      } else if (step === 1) {
+        const slide = imgEl.parentElement;
+        if (slide) {
+          slide.innerHTML = `<iframe src="https://drive.google.com/file/d/${fileId}/preview" style="width:100%; height:100%; border:0; background:#0f172a;" allow="autoplay"></iframe>`;
+        }
+      }
+    }
+
+    function stepPfGallery(pfId, delta, total) {
+      const track = document.getElementById(`pf-track-${pfId}`);
+      if (!track) return;
+      const w = track.clientWidth || 1;
+      const cur = Math.round(track.scrollLeft / w);
+      track.scrollTo({ left: ((cur + delta + total) % total) * w, behavior: 'smooth' });
+    }
+
+    function renderPartnerGalleryHTML(pf) {
+      const media = [];
+      (Array.isArray(pf.photoLinks) ? pf.photoLinks : []).forEach((url, idx) => {
+        const fid = extractDriveFileId(url);
+        if (fid) media.push({ type: 'photo', fileId: fid, url, label: `Photo ${idx + 1}` });
+      });
+      if (pf.videoLink) {
+        const vfid = extractDriveFileId(pf.videoLink);
+        if (vfid) media.push({ type: 'video', fileId: vfid, url: pf.videoLink, label: 'Video Tour' });
+      }
+      if (!media.length) return '';
+
+      return `
+        <div class="carousel-wrap" style="border-radius:12px; margin:9px 0; overflow:hidden; position:relative;">
+          <div id="pf-track-${pf.id}" class="carousel-track no-scrollbar">
+            ${media.map((m, i) => `
+              <div class="carousel-slide" style="height:200px; background:#0f172a; position:relative;">
+                ${m.type === 'photo' ? `
+                  <img src="https://lh3.googleusercontent.com/d/${m.fileId}=w1000"
+                       data-step="0"
+                       onerror="handleDriveImgError(this, '${m.fileId}')"
+                       alt="${m.label}"
+                       style="width:100%; height:100%; object-fit:cover; display:block;" />
+                ` : `
+                  <iframe src="https://drive.google.com/file/d/${m.fileId}/preview"
+                          style="width:100%; height:100%; border:0; background:#0f172a;"
+                          allow="autoplay; fullscreen"></iframe>
+                `}
+                <div style="position:absolute; top:8px; left:8px; background:rgba(15,23,42,0.82); color:#fff; font-size:10px; font-weight:700; padding:3px 8px; border-radius:999px; pointer-events:none;">
+                  ${m.label} • ${i + 1}/${media.length}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${media.length > 1 ? `
+            <button type="button" class="carousel-arrow left" onclick="stepPfGallery('${pf.id}', -1, ${media.length})">${SVG.chevLeft}</button>
+            <button type="button" class="carousel-arrow right" onclick="stepPfGallery('${pf.id}', 1, ${media.length})">${SVG.chevRight}</button>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderPartnerFlatsSectionHTML() {
+      const list = Array.isArray(state.partnerFlats) ? state.partnerFlats : [];
+      return `
+        <div class="card" style="background:#fffbeb; border-color:#fde68a; padding:11px 13px;">
+          <div class="flex-between">
+            <div>
+              <div style="font-size:12.5px; font-weight:800; color:#92400e;">Partner Flats (${list.length})</div>
+              <div style="font-size:10.5px; color:#78350f;">External broker inventory via Google Form</div>
+            </div>
+            <div class="flex-row">
+              <button type="button" onclick="editPartnerSheetUrl()" class="btn btn-slate" style="padding:5px 8px; font-size:10.5px;">Edit URL</button>
+              <button type="button" onclick="syncPartnerFlatsFromSheet()" class="btn btn-emerald" style="padding:5px 10px; font-size:10.5px;">
+                ${SVG.sync} <span>${state.partnerSyncing ? 'Syncing...' : 'Sync'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        ${list.length === 0 ? `
+          <div class="card" style="text-align:center; padding:24px;">
+            <h3 class="h3-title">No Partner Flats synced yet</h3>
+            <p class="sub-text" style="margin-top:4px;">Tap <strong>Edit URL</strong> to paste your Apps Script <code>/exec</code> URL, then tap <strong>Sync</strong>.</p>
+          </div>
+        ` : list.map(pf => `
+          <div class="card">
+            <div class="flex-between" style="align-items:flex-start;">
+              <div>
+                <div class="flex-row flex-wrap">
+                  <span class="badge badge-amber">🤝 Partner</span>
+                  <span class="badge badge-emerald">${pf.status || 'Available'}</span>
+                  <span style="font-size:10px; color:#64748b;">${pf.submittedAt || ''}</span>
+                </div>
+                <h3 class="h3-title" style="margin-top:5px;">${pf.societyName || 'Partner Unit'}${pf.tower ? ' • ' + pf.tower : ''}</h3>
+                <p class="sub-text">${pf.config || ''}${pf.sizeSqFt ? ' • ' + pf.sizeSqFt + ' sq.ft.' : ''}${pf.furnishing ? ' • ' + pf.furnishing : ''}</p>
+              </div>
+              <div style="text-align:right; flex-shrink:0;">
+                <div style="font-size:14.5px; font-weight:800; color:#4f46e5;">${formatINR(pf.price, pf.listingType === 'Sale')}</div>
+                <div style="font-size:10px; color:#64748b;">For ${pf.listingType || 'Sale'}</div>
+              </div>
+            </div>
+
+            ${renderPartnerGalleryHTML(pf)}
+
+            <div style="margin-top:8px; padding:8px 10px; border-radius:11px; background:#fffbeb; border:1px solid #fde68a;" class="flex-between">
+              <div>
+                <div class="micro-label" style="color:#92400e;">Source Broker (Private)</div>
+                <div style="font-size:12px; font-weight:800; color:#0f172a; margin-top:2px;">
+                  ${pf.brokerName || 'Broker'} • ${pf.brokerPhone || ''}
+                </div>
+              </div>
+              ${pf.brokerPhone ? `<a href="tel:${String(pf.brokerPhone).replace(/\s+/g, '')}" class="btn btn-emerald" style="padding:6px 10px; font-size:11px;">${SVG.phone} Call</a>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }
+
     function renderVisitsView() {
       const filters = ['All', 'Scheduled', 'Visited', 'Negotiation', 'Reschedule', 'Cancelled', 'Tenant Not Responded'];
       let list = [...(state.visits || [])];
@@ -5281,6 +5759,27 @@
 
       return `
         <div class="section-pad">
+          <div class="grid-3" style="background:#e2e8f0; padding:3px; border-radius:12px;">
+            <button type="button" onclick="state.visitsSubTab='visits'; renderApp();"
+              class="btn ${state.visitsSubTab === 'visits' ? 'btn-primary' : 'btn-slate'}" style="border:none; padding:7px 4px; font-size:11px;">
+              Site Visits
+            </button>
+            <button type="button" onclick="state.visitsSubTab='leads'; renderApp();"
+              class="btn ${state.visitsSubTab === 'leads' ? 'btn-primary' : 'btn-slate'}" style="border:none; padding:7px 4px; font-size:11px;">
+              Broker Leads
+            </button>
+            <button type="button" onclick="state.visitsSubTab='partner'; renderApp();"
+              class="btn ${state.visitsSubTab === 'partner' ? 'btn-primary' : 'btn-slate'}" style="border:none; padding:7px 4px; font-size:11px;">
+              Partner Flats
+            </button>
+          </div>
+
+          ${state.visitsSubTab === 'partner' ? renderPartnerFlatsSectionHTML() : state.visitsSubTab === 'leads' ? `
+            <div class="card" style="text-align:center; padding:22px;">
+              <h3 class="h3-title">Broker Leads</h3>
+              <p class="sub-text" style="margin-top:4px;">Use <strong>Partner Flats</strong> to sync your external broker Google Form submissions.</p>
+            </div>
+          ` : `
           <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:16px; padding:13px;" class="flex-between">
             <div>
               <h2 class="h2-title" style="color:#1e1b4b;">Site Visits & Follow-Ups</h2>
@@ -5290,21 +5789,23 @@
           </div>
 
           <div class="card" style="padding:10px 12px;">
-            <div class="grid-3" style="margin-bottom:8px;">
-              <input type="date" value="${state.visitDateFilter || ''}" onchange="state.visitDateFilter=this.value; renderApp();" class="form-input" style="padding:6px 8px; font-size:11px;" />
-              <select onchange="state.visitSocietyFilter=this.value; renderApp();" class="form-select" style="padding:6px 8px; font-size:11px;">
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:8px;">
+              <div class="grid-2" style="min-width:0;">
+                <input type="date" value="${state.visitDateFilter || ''}" onchange="state.visitDateFilter=this.value; renderApp();" class="form-input" style="min-width:0; width:100%; padding:7px 8px; font-size:11px;" />
+                <select onchange="state.visitBhkFilter=this.value; renderApp();" class="form-select" style="min-width:0; width:100%; padding:7px 8px; font-size:11px;">
+                  <option value="All">All BHK</option>
+                  ${['1BHK','2BHK','3BHK','4BHK'].map(b => `<option value="${b}" ${state.visitBhkFilter === b ? 'selected' : ''}>${b}</option>`).join('')}
+                </select>
+              </div>
+              <select onchange="state.visitSocietyFilter=this.value; renderApp();" class="form-select" style="min-width:0; width:100%; padding:7px 10px; font-size:11.5px;">
                 <option value="All">All Societies</option>
                 ${state.societies.map(s => `<option value="${s.id}" ${state.visitSocietyFilter === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
-              </select>
-              <select onchange="state.visitBhkFilter=this.value; renderApp();" class="form-select" style="padding:6px 8px; font-size:11px;">
-                <option value="All">All BHK</option>
-                ${['1BHK','2BHK','3BHK','4BHK'].map(b => `<option value="${b}" ${state.visitBhkFilter === b ? 'selected' : ''}>${b}</option>`).join('')}
               </select>
             </div>
             <div class="search-wrap">
               <span class="search-icon">${SVG.search}</span>
-              <input type="text" class="form-input search-input" value="${state.visitSearch || ''}"
-                oninput="state.visitSearch=this.value; renderApp();"
+              <input id="search-visits-input" type="text" class="form-input search-input" value="${state.visitSearch || ''}"
+                oninput="updateSearchAndKeepFocus('visitSearch', this.value, 'search-visits-input')"
                 placeholder="Search client, flat or who went for visit..." style="padding-top:7px; padding-bottom:7px; font-size:11.5px;" />
             </div>
           </div>
@@ -5389,6 +5890,7 @@
               </div>
             `;
           }).join('')}
+          `}
         </div>
       `;
     }
@@ -6003,7 +6505,8 @@
             addedAt: formatHumanDate(getCurrentDateStr()),
             ownerStatus: 'Available',
             statusDate: '',
-            statusNote: ''
+            statusNote: '',
+            keyDetails: data.notes || ''
           });
         }
         syncAllUnitStatuses([newFlat], state.ownerDirectory, getCurrentDateStr(), true);
@@ -6260,6 +6763,17 @@
       setTimeout(() => el.remove(), 2800);
     }
 
+    function updateSearchAndKeepFocus(stateKey, value, inputId) {
+      state[stateKey] = value;
+      renderApp();
+      const el = document.getElementById(inputId);
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        try { el.setSelectionRange(len, len); } catch (e) {}
+      }
+    }
+
     function renderApp() {
       const shell = document.getElementById('app-shell');
       if (!shell) return;
@@ -6426,7 +6940,13 @@
     } else {
       renderApp();
     }
-    window.addEventListener('load', renderApp);
+    window.addEventListener('load', function() {
+      renderApp();
+      setTimeout(function() {
+        var sp = document.getElementById('splash-screen');
+        if (sp) sp.classList.add('splash-hide');
+      }, 650);
+    });
 
     // Register inline PWA manifest & service worker for mobile home-screen install
     (function setupMobilePwa() {
